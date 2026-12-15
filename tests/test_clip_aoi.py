@@ -89,14 +89,14 @@ def test_cells_within_eez_mask_correct() -> None:
 
     df = cells_within_eez(lon2d, lat2d, gdf)
     assert list(df.columns) == ["lon", "lat", "in_eez"]
-    assert df["in_eez"].dtype == bool
+    assert pd.api.types.is_bool_dtype(df["in_eez"])
 
     expected = (
         (df["lon"] > -58.0)
         & (df["lon"] < -56.0)
         & (df["lat"] > -44.0)
         & (df["lat"] < -42.0)
-    )
+    ).astype("boolean")
     pd.testing.assert_series_equal(df["in_eez"], expected, check_names=False)
 
 
@@ -135,6 +135,6 @@ def test_cells_within_eez_reprojects_input_to_4326() -> None:
 
     for lon, lat, flag in df.itertuples(index=False, name=None):
         if _inside(lon, lat):
-            assert flag is True
+            assert flag == True  # booleano nulable de pandas
         if _outside(lon, lat):
-            assert flag is False
+            assert flag == False

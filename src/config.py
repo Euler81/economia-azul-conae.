@@ -34,6 +34,9 @@ PROCESSED_DIR: Path = DATA_DIR / "processed"
 EXTERNAL_DIR: Path = DATA_DIR / "external"
 SAMPLE_DIR: Path = DATA_DIR / "sample"
 
+# Artefactos del pipeline (ARCHITECTURE.md §3.1 / §3.2)
+MARINE_GRID_DIR: Path = PROCESSED_DIR / "marine_grid"
+
 
 def _env_float(name: str, default: str) -> float:
     """Lee una variable de entorno y la parsea como float."""

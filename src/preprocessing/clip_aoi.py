@@ -124,7 +124,9 @@ def cells_within_eez(
     Retorna
     -------
     pd.DataFrame
-        Columnas ``lon``, ``lat`` (EPSG:4326) y ``in_eez`` (bool o ``None``).
+        Columnas ``lon``, ``lat`` (EPSG:4326) y ``in_eez`` como ``boolean``
+        nulable de pandas (True/False/``pd.NA``) para que Parquet guarde los
+        tres estados correctamente.
     """
     lon = np.asarray(lon_2d, dtype=float).ravel()
     lat = np.asarray(lat_2d, dtype=float).ravel()
@@ -140,13 +142,19 @@ def cells_within_eez(
             "tests/demo (sin valor legal).",
             stacklevel=2,
         )
-        df["in_eez"] = None
+        df["in_eez"] = pd.array([None] * len(df), dtype="boolean")
         return df
 
     geom_4326 = _as_4326_geometry(eez)
     union = unary_union(list(geom_4326))
-    pts = gpd.points_from_xy(df["lon"], df["lat"])
-    df["in_eez"] = np.asarray(gpd.GeoSeries(pts, crs=TARGET_CRS).within(union))
+    pts_gs = gpd.GeoSeries(
+        gpd.points_from_xy(df["lon"], df["lat"]), crs=TARGET_CRS
+    )
+    # covers: la unión cubre cada punto (incluye puntos sobre el borde).
+    inside = np.asarray(
+        gpd.GeoSeries([union] * len(pts_gs), crs=TARGET_CRS).covers(pts_gs)
+    )
+    df["in_eez"] = pd.array(inside, dtype="boolean")
 
     return df
 
