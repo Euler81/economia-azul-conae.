@@ -1,6 +1,9 @@
 # Entorno y credenciales (nunca subir .env real)
 .env
 
+# Editores / IDE
+.vscode/
+
 # Python
 __pycache__/
 *.pyc
