@@ -1,7 +1,24 @@
+# Entorno y credenciales (nunca subir .env real)
 .env
-data/raw/
-data/processed/
-models/*.joblib
+
+# Editores / IDE
+.vscode/
+
+# Python
 __pycache__/
+*.pyc
+*.pyo
 .venv/
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Datos pesados (nunca git). data/sample/ es versionable (liviano, < 5 MB)
+data/raw/
+data/processed/
+
+# Artefactos de modelos (pesados o sensibles)
+models/*.joblib
+

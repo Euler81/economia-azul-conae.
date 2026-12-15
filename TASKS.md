@@ -3,16 +3,16 @@
 > Marcar `[x]` al completar. Si las bases oficiales del desafío cambian el alcance, revisar `PRD.md` primero.
 
 ## Fase 0: Confirmaciones
-- [ ] Revisar bases oficiales del desafío cuando se publiquen (fechas, formato, datasets, criterios).
+- [ ] Revisar bases oficiales del desafío cuando se publiquen (fechas, formato, datasets, criterios). *Verificado 2026-12-15 en innovaton.org: el programa "Innovatón Space" está activo pero las bases del desafío Economía Azul/CONAE aún no están publicadas.*
 - [ ] Confirmar fuentes y licencias de `DATA_SOURCES.md` (ZEE, AMP, CONAE, clorofila).
 - [ ] Definir período base de climatología y fechas de trabajo.
 
 ## Fase 1: Configuración y Datos Base
-- [ ] Crear entorno virtual, `requirements.txt`, `.gitignore`, `README.md` y estructura de carpetas (incl. `models/`, `data/sample/`, `src/config.py`).
-- [ ] Descargar ZEE y AMP a `data/external/`.
-- [ ] Implementar `src/config.py` (lectura de `.env`, AOI, CRS, `GRID_RES_DEG`).
-- [ ] Implementar recorte AOI y validación contra polígono ZEE (`src/preprocessing/clip_aoi.py`).
-- [ ] Incorporar muestra de TSM y clorofila-a en `data/sample/` (y descarga real en `data/raw/` si hay credenciales).
+- [x] Crear entorno virtual, `requirements.txt`, `.gitignore`, `README.md` y estructura de carpetas (incl. `models/`, `data/sample/`, `src/config.py`).
+- [ ] Descargar ZEE y AMP a `data/external/`. *Parcial: hay un polígono SINTÉTICO y simplificado en `data/sample/zee_simplified.geojson` (solo tests/demo). La fuente oficial (IGN/Cancillería/Marine Regions) sigue [A CONFIRMAR].* 
+- [x] Implementar `src/config.py` (lectura de `.env`, AOI, CRS, `GRID_RES_DEG`).
+- [x] Implementar recorte AOI y validación contra polígono ZEE (`src/preprocessing/clip_aoi.py`). *La interfaz admite `eez=None` mientras no haya polígono oficial.*
+- [x] Incorporar muestra de TSM y clorofila-a en `data/sample/` (y descarga real en `data/raw/` si hay credenciales). *Se generó muestra SINTÉTICA etiquetada (`make_sample.py`); el recorte real queda pendiente de credenciales/fuentes.*
 
 ## Fase 2: Pipeline Geoespacial y Features
 - [ ] Limpieza QA: máscaras de nubes/tierra, rangos físicos, grilla común y `cell_id` (`src/preprocessing/clean_grid.py`).
