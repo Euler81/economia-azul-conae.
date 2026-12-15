@@ -1,0 +1,69 @@
+# Inteligencia Satelital para la Economía Azul Argentina
+
+Prototipo para el desafío **Innovatón Space + CONAE**: transforma datos satelitales (temperatura superficial del mar y clorofila-a) en indicadores, alertas y mapas interactivos sobre el Mar Argentino, con IA explicable y una interfaz pensada para usuarios no especialistas en SIG.
+
+> **Estado:** en desarrollo. Las bases oficiales del desafío aún no fueron publicadas; el alcance puede ajustarse (ver `PRD.md`).
+
+## Qué hace
+- Ingesta y limpieza de datos satelitales recortados al Mar Argentino.
+- Cálculo de anomalías térmicas, frentes oceánicos (gradiente de TSM en °C/km) e índice compuesto de productividad.
+- Detección de anomalías (Isolation Forest) y explicabilidad con SHAP.
+- Dashboard interactivo: mapa por capas, series temporales, panel de alertas y exportación de reportes.
+
+> El puntaje de productividad indica **interés oceanográfico**, no captura esperada.
+
+## Usuarios objetivo
+- Gestores públicos y organismos científicos.
+- Planificadores operativos y sector pesquero.
+
+## Instalación
+```bash
+git clone <URL_DEL_REPO>
+cd economia-azul-conae
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env             # completar credenciales solo si se usan datos remotos
+```
+
+## Uso
+```bash
+# Pipeline con datos de muestra (sin credenciales)
+python -m src.pipeline --source sample
+
+# Dashboard
+streamlit run app/main.py
+
+# Calidad
+ruff check .
+pytest tests/
+```
+
+## Arquitectura (resumen)
+`Ingesta → Preprocesamiento → Features → Modelos → Dashboard`
+
+Detalle en [`ARCHITECTURE.md`](ARCHITECTURE.md). Fuentes de datos en [`DATA_SOURCES.md`](DATA_SOURCES.md).
+
+## Documentación del proyecto
+| Archivo | Contenido |
+| :--- | :--- |
+| `AGENTS.md` | Reglas y convenciones de desarrollo |
+| `PRD.md` | Alcance, usuarios y requisitos |
+| `ARCHITECTURE.md` | Pipeline, esquemas de datos y modelado |
+| `DATA_SOURCES.md` | Fuentes, resolución y licencias |
+| `TASKS.md` | Plan por fases |
+
+## Casos de uso
+1. **Gestor ambiental:** revisa anomalías térmicas recientes en la ZEE y su cercanía a Áreas Marinas Protegidas.
+2. **Planificador operativo:** consulta zonas de interés oceanográfico (frentes y alta clorofila) con la explicación de por qué se sugieren.
+3. **Científico:** explora series temporales por región y exporta resultados.
+
+## Limitaciones
+- Sin datos de captura o esfuerzo pesquero en el MVP: no se predice pesca, se identifican condiciones oceanográficas.
+- Cobertura de nubes y clorofila costera con sesgo (ver `DATA_SOURCES.md`).
+
+## Fuentes y créditos
+Copernicus Marine, NASA OceanColor, GEBCO y CONAE (a confirmar). Ver licencias en `DATA_SOURCES.md`.
+
+## Licencia
+`[A DEFINIR]`
