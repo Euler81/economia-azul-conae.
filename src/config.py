@@ -75,7 +75,7 @@ class AOIBBox:
         }
 
     @classmethod
-    def from_dict(cls, values: dict[str, float]) -> "AOIBBox":
+    def from_dict(cls, values: dict[str, float]) -> AOIBBox:
         """Construye un bbox desde un dict (inverso de :meth:`to_dict`)."""
         return cls(
             min_lon=values["min_lon"],

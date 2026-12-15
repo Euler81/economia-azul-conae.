@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import Optional
 
 import geopandas as gpd
 import numpy as np
@@ -29,7 +28,7 @@ import pandas as pd
 import xarray as xr
 from shapely.ops import unary_union
 
-from src.config import GRID_RES_DEG, AOIBBox, TARGET_CRS
+from src.config import GRID_RES_DEG, TARGET_CRS, AOIBBox
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +108,7 @@ def build_cell_centroids(
 def cells_within_eez(
     lon_2d: np.ndarray,
     lat_2d: np.ndarray,
-    eez: Optional[gpd.GeoDataFrame | gpd.GeoSeries] = None,
+    eez: gpd.GeoDataFrame | gpd.GeoSeries | None = None,
 ) -> pd.DataFrame:
     """Marca cada celda como dentro/fuera del polígono de la ZEE.
 

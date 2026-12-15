@@ -9,11 +9,11 @@ import pytest
 from src.config import (
     AOI,
     AREA_CRS,
-    AOIBBox,
     CHL_A_RANGE,
     GRID_RES_DEG,
     SST_C_RANGE,
     TARGET_CRS,
+    AOIBBox,
 )
 
 
