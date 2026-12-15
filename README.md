@@ -39,6 +39,23 @@ ruff check .
 pytest tests/
 ```
 
+## Datos de muestra (sintéticos)
+
+`data/sample/` contiene un recorte **sintético** — TSM en °C, clorofila-a en mg/m³
+y un polígono simplificado de ZEE — etiquetado como tal (`sample_is_synthetic=true`).
+Sirve para correr `pytest`, el pipeline y el dashboard **sin credenciales**;
+**no representa observaciones reales** ni tiene valor legal.
+
+Regenerar o recrear la muestra:
+
+```bash
+python -m src.ingestion.make_sample
+```
+
+Los datos reales (CMEMS / NASA OceanColor) y el polígono oficial de la ZEE se
+incorporan a `data/raw/` y `data/external/` cuando se confirmen fuentes y
+acceso (ver `DATA_SOURCES.md`; la fuente oficial de la ZEE es `[A CONFIRMAR]`).
+
 ## Arquitectura (resumen)
 `Ingesta → Preprocesamiento → Features → Modelos → Dashboard`
 
