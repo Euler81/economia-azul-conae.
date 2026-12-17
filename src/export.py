@@ -42,6 +42,10 @@ def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -
 
     Requiere que ``df`` respete las columnas y tipos de ARCHITECTURE §3.1
     (ver :data:`MARINE_GRID_SCHEMA`); las fechas se guardan como ``date32``.
+
+    Es *idempotente*: las particiones ``date=`` que se vuelven a escribir se
+    reemplazan completamente (``existing_data_behavior="delete_matching"``),
+    por lo que correr el pipeline N veces produce siempre el mismo resultado.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -51,6 +55,7 @@ def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -
         root_path=str(out_dir),
         partition_cols=["date"],
         schema=MARINE_GRID_SCHEMA,
+        existing_data_behavior="delete_matching",
     )
     return out_dir
 
