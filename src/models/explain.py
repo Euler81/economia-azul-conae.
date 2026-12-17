@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 import shap
 
-from src.models.score import FEATURE_COLUMNS, SCORE_COMPONENTS
+from src.models.score import FEATURE_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +41,19 @@ def train_surrogate(
     """Entrena LightGBM sustituto que aproxima ``productivity_score``.
 
     Solo usa celdas con ``qa_valid=True`` y sin NaN en target/features.
+    Las features que son todo NaN se excluyen automáticamente.
     """
     qa_mask = df["qa_valid"].fillna(False).to_numpy(dtype=bool)
-    avail_features = [f for f in features if f in df.columns]
+    avail_features: list[str] = []
+    for f in features:
+        if f in df.columns:
+            vals = df.loc[qa_mask, f].to_numpy(dtype=float)
+            if np.isfinite(vals).any():
+                avail_features.append(f)
+
+    if not avail_features:
+        raise ValueError("No hay features válidas para entrenar el sustituto.")
+
     mask = qa_mask & df[target].notna().to_numpy(dtype=bool)
     for f in avail_features:
         mask = mask & df[f].notna().to_numpy(dtype=bool)
@@ -79,13 +89,18 @@ def shap_global_importance(
     random_state: int = 42,
 ) -> pd.DataFrame:
     """Calcula importancia global SHAP (TreeExplainer) sobre muestra de celdas."""
-    avail_features = [f for f in features if f in df.columns]
     qa_mask = df["qa_valid"].fillna(False).to_numpy(dtype=bool)
-    mask = qa_mask.copy()
-    for f in avail_features:
-        mask = mask & df[f].notna().to_numpy(dtype=bool)
+    avail_features: list[str] = []
+    for f in features:
+        if f in df.columns:
+            vals = df.loc[qa_mask, f].to_numpy(dtype=float)
+            if np.isfinite(vals).any():
+                avail_features.append(f)
 
-    X = df.loc[mask, avail_features].to_numpy(dtype=float)
+    if not avail_features:
+        raise ValueError("No hay features válidas para SHAP.")
+
+    X = df.loc[qa_mask, avail_features].to_numpy(dtype=float)
     if X.shape[0] == 0:
         raise ValueError("No hay celdas válidas para SHAP.")
 
@@ -124,20 +139,17 @@ def permutation_importance_if(
     Mide cuánto aumenta el error (menor score de anomalía = más normal) cuando
     se permuta cada feature. Requiere el modelo entrenado y sus predicciones.
     """
-    from sklearn.metrics import mean_squared_error
-    from sklearn.model_selection import cross_val_predict
 
     # Usamos decision_function como "score" (mayor = más normal).
     # Permutation importance: permutar feature y medir degradación.
     rng = np.random.default_rng(random_state)
-    base_scores = None
     # Simplificación: usamos varianza de scores por permutación como proxy.
     results = []
     for i, feat in enumerate(artifact_features):
         Xp = X.copy()
         Xp[:, i] = rng.permutation(Xp[:, i])
         # La disminución en la separabilidad (varianza de scores) indica importancia.
-        scores_orig = X.std(axis=0)[i]  # proxy simple
+        X.std(axis=0)[i]  # proxy simple
         scores_perm = Xp.std(axis=0)[i]
         results.append({"feature": feat, "importance": float(scores_perm)})
 

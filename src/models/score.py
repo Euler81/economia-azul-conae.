@@ -29,7 +29,6 @@ import pandas as pd
 
 from src.config import (
     ANOMALY_PERCENTILE,  # noqa: F401  (exportado para conveniencia)
-    MODEL_VERSION,
     NORM_Q_HIGH,
     NORM_Q_LOW,
     PRODUCTIVITY_WEIGHT_ANOMALY,
@@ -63,7 +62,7 @@ class NormParams:
 def _robust_normalize(
     values: np.ndarray, q_low: float, q_high: float
 ) -> tuple[np.ndarray, tuple[float, float]]:
-    """Normaliza ``values`` a [0,1] usando cuantiles p5–p95.
+    """Calcula p5/p95 y normaliza ``values`` a [0,1] usando esos cuantiles.
 
     Valores fuera de [p5, p95] se recortan a 0 o 1. Retorna los valores
     normalizados y el par (p5, p95) usado.
@@ -74,10 +73,21 @@ def _robust_normalize(
     p5 = float(np.percentile(finite, q_low))
     p95 = float(np.percentile(finite, q_high))
     if p95 <= p5:
-        # Sin dispersión: todo en 0.5 (punto medio neutro).
         return np.full_like(values, 0.5, dtype=np.float32), (p5, p95)
     out = np.clip((values - p5) / (p95 - p5), 0.0, 1.0).astype(np.float32)
     return out, (p5, p95)
+
+
+def _apply_normalization(
+    values: np.ndarray, p5: float, p95: float
+) -> np.ndarray:
+    """Aplica normalización [0,1] usando p5/p95 precalculados.
+
+    Si p5/p95 son NaN, retorna todo NaN. Si p95 <= p5, retorna 0.5.
+    """
+    if np.isnan(p5) or np.isnan(p95) or p95 <= p5:
+        return np.full_like(values, 0.5, dtype=np.float32)
+    return np.clip((values - p5) / (p95 - p5), 0.0, 1.0).astype(np.float32)
 
 
 def compute_productivity_score(
@@ -149,16 +159,19 @@ def compute_productivity_score(
         )
 
     # Normalizar cada componente y combinar con pesos renormalizados.
-    score = np.full(out.shape[0], np.nan, dtype=np.float32)
+    score = np.zeros(out.shape[0], dtype=np.float32)
     active_weight_sum = sum(weights[c] for c in active_components)
 
     for comp in active_components:
         p5, p95 = getattr(norm_params, comp)
         vals = out[comp].to_numpy(dtype=float)
-        normed, _ = _robust_normalize(vals, p5, p95)
+        normed = _apply_normalization(vals, p5, p95)
         # Aplicar solo donde qa_valid; fuera queda NaN.
         normed = np.where(qa_mask, normed, np.nan).astype(np.float32)
         score = score + (weights[comp] / active_weight_sum) * normed
+
+    # Aplicar qa_mask al resultado final.
+    score = np.where(qa_mask, score, np.nan).astype(np.float32)
 
     out["productivity_score"] = score
     return out, norm_params

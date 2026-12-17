@@ -16,10 +16,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from src.config import (
@@ -31,20 +30,17 @@ from src.config import (
 )
 from src.export import PREDICTIONS_DIR, read_marine_grid, write_predictions
 from src.models.explain import (
-    FEATURE_COLUMNS,
-    SHAP_MAX_CELLS,
-    explain_cell,
     permutation_importance_if,
     shap_global_importance,
     train_surrogate,
 )
+from src.models.score import FEATURE_COLUMNS as SCORE_FEATURE_COLUMNS
 from src.models.score import (
-    FEATURE_COLUMNS as SCORE_FEATURE_COLUMNS,
     SCORE_COMPONENTS,
     NormParams,
     compute_productivity_score,
 )
-from src.models.train import IFArtifact, train_isolation_forest, save_artifact
+from src.models.train import IFArtifact, save_artifact, train_isolation_forest
 
 logger = logging.getLogger(__name__)
 
@@ -204,12 +200,12 @@ def _build_metrics(
     }
 
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "model_version": MODEL_VERSION,
         "sample_is_synthetic": True,
-        "n_cells_total": int(len(df)),
+        "n_cells_total": len(df),
         "n_cells_qa_valid": n_qa_valid,
-        "n_cells_predictions": int(len(df_pred)),
+        "n_cells_predictions": len(df_pred),
         "n_dates": int(df["date"].nunique()),
         "active_components": active_components,
         "weights": weights,

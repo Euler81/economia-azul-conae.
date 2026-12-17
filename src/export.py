@@ -93,12 +93,16 @@ def write_predictions(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Solo celdas qa_valid.
-    df_valid = df[df["qa_valid"].fillna(False)].copy()
+    # Solo celdas qa_valid (si la columna existe; si no, se asume todas válidas).
+    if "qa_valid" in df.columns:
+        df_valid = df[df["qa_valid"].fillna(False)].copy()
+    else:
+        df_valid = df.copy()
 
     # Asegurar tipos antes de convertir a PyArrow.
     df_valid["anomaly_flag"] = df_valid["anomaly_flag"].astype("Int8")
-    df_valid["model_version"] = df_valid["model_version"].astype(str)
+    # Forzar string explícito para evitar que pandas lo convierta a category.
+    df_valid["model_version"] = df_valid["model_version"].astype("string")
 
     table = pa.Table.from_pandas(df_valid, preserve_index=False, schema=PREDICTIONS_SCHEMA)
     pq.write_to_dataset(
