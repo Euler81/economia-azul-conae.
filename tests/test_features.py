@@ -322,3 +322,16 @@ def test_read_marine_grid_partition_by_date(tmp_path: Path) -> None:
     assert leído["date"].astype(str).str[:10].nunique() == 1
     assert set(leído["date"].astype(str).str[:10].unique()) == {dates[0]}
 
+
+def test_write_marine_grid_idempotent(tmp_path: Path) -> None:
+    """Exportar dos veces el mismo DataFrame no duplica filas (regresión)."""
+    df = _sample_df()
+    out_dir = tmp_path / "marine_grid_idem"
+    write_marine_grid(df, out_dir)
+    write_marine_grid(df, out_dir)  # segunda corrida sobre las mismas particiones
+
+    leído = read_marine_grid(out_dir)
+    assert len(leído) == len(df), f"esperado {len(df)} filas, se leyó {len(leído)}"
+    # (cell_id, date) debe ser único
+    assert leído.astype({"date": str}).groupby(["cell_id", "date"]).size().max() == 1
+
