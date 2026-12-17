@@ -59,24 +59,33 @@ COMMON_ATTRS: dict[str, str] = {
 
 
 def _seasonal_term(date: dt.date) -> float:
-    """Onda anual simple (fase en días)."""
+    """Onda anual simple para verano austral (fase en días).
+
+    Enero-marzo es verano austral tardío → inicio de otoño: ligero enfriamiento
+    estacional respecto del pico de verano.
+    """
     doy = date.timetuple().tm_yday
-    return 1.8 * np.sin(2.0 * np.pi * (doy - 180) / 365.25)
+    return 0.8 * np.cos(2.0 * np.pi * (doy - 15) / 365.25)
 
 
 def _background_sst(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
-    """Fondo de TSM: gradiente meridional (~0.9 °C/°) + gradiente zonal suave."""
+    """Fondo de TSM para verano austral: 12–20 °C, gradiente norte-sur.
+
+    Norte (lat ≈ -38 °C) más cálido que sur (lat ≈ -45 °C). Gradiente
+    meridional ≈ -0.7 °C/°lat (hacia el sur se enfría) y gradiente zonal
+    suave hacia el este.
+    """
     return (
-        8.0
-        + 0.35 * (lon - SAMPLE_BBOX.min_lon)
-        - 0.9 * (lat - SAMPLE_BBOX.min_lat)
+        16.0
+        + 0.25 * (lon - SAMPLE_BBOX.min_lon)   # +0.25 °C/°lon hacia el este
+        - 0.65 * (lat - SAMPLE_BBOX.min_lat)   # -0.65 °C/°lat hacia el sur
     )
 
 
 def _thermal_front(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
-    """Frente diagonal ~shelf break: +2.5 °C a través de una banda angosta."""
+    """Frente diagonal ~shelf break: ±1.5 °C a través de una banda angosta."""
     front_lat = -41.0 + 0.10 * (lon - SAMPLE_BBOX.min_lon + 3.0)
-    return 2.5 * np.tanh((lat - front_lat) / 0.7)
+    return 1.5 * np.tanh((lat - front_lat) / 0.7)
 
 
 def _chl_field(

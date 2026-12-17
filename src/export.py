@@ -1,0 +1,88 @@
+"""Exportación de artefactos livianos (Parquet particionado por fecha).
+
+Referencias: ARCHITECTURE.md §3.1 (esquema de ``marine_grid``) y §6
+(Parquet particionado; lector de solo lectura para el dashboard).
+
+Tipos del esquema (ARCHITECTURE §3.1): cell_id int32, date date32, lat/lon
+float64, sst_c/sst_anomaly/chl_a/log_chl_a/thermal_gradient/depth_m float32,
+in_eez/in_mpa bool (nulable), qa_valid bool.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from src.config import MARINE_GRID_DIR
+
+MARINE_GRID_SCHEMA = pa.schema(
+    [
+        pa.field("cell_id", pa.int32()),
+        pa.field("date", pa.date32()),
+        pa.field("lat", pa.float64()),
+        pa.field("lon", pa.float64()),
+        pa.field("sst_c", pa.float32()),
+        pa.field("sst_anomaly", pa.float32()),
+        pa.field("chl_a", pa.float32()),
+        pa.field("log_chl_a", pa.float32()),
+        pa.field("thermal_gradient", pa.float32()),
+        pa.field("depth_m", pa.float32()),
+        pa.field("in_eez", pa.bool_()),
+        pa.field("in_mpa", pa.bool_()),
+        pa.field("qa_valid", pa.bool_()),
+    ]
+)
+
+
+def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -> Path:
+    """Escribe ``marine_grid`` particionado por ``date`` (Hive: date=YYYY-MM-DD).
+
+    Requiere que ``df`` respete las columnas y tipos de ARCHITECTURE §3.1
+    (ver :data:`MARINE_GRID_SCHEMA`); las fechas se guardan como ``date32``.
+
+    Es *idempotente*: las particiones ``date=`` que se vuelven a escribir se
+    reemplazan completamente (``existing_data_behavior="delete_matching"``),
+    por lo que correr el pipeline N veces produce siempre el mismo resultado.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    table = pa.Table.from_pandas(df, preserve_index=False, schema=MARINE_GRID_SCHEMA)
+    pq.write_to_dataset(
+        table,
+        root_path=str(out_dir),
+        partition_cols=["date"],
+        schema=MARINE_GRID_SCHEMA,
+        existing_data_behavior="delete_matching",
+    )
+    return out_dir
+
+
+# Columnas que deben leerse siempre como boolean nulable de pandas,
+    # incluso cuando la partición tiene solo nulos (pyarrow puede devolver
+    # ``object`` o ``bool`` no nulable según el contenido).
+BOOLEAN_COLUMNS: tuple[str, ...] = ("in_eez", "in_mpa", "qa_valid")
+
+
+def read_marine_grid(
+    in_dir: str | Path = MARINE_GRID_DIR, dates: list[str] | None = None
+) -> pd.DataFrame:
+    """Lee ``marine_grid``; opcionalmente filtra por fechas 'YYYY-MM-DD'.
+
+    Nota: ``date`` es columna de partición (directorio ``date=YYYY-MM-DD``);
+    ``pq.read_table`` reconstruye las columnas de partición al leer el
+    dataset, y el filtro por fecha se aplica en pandas.
+
+    Las columnas booleanas se fuerzan a ``boolean`` (nulable de pandas) para
+    que ``in_mpa`` totalmente nulo se lea como ``boolean`` y no como
+    ``object``/``bool``.
+    """
+    df = pq.read_table(str(in_dir)).to_pandas()
+    for col in BOOLEAN_COLUMNS:
+        if col in df.columns:
+            df[col] = df[col].astype("boolean")
+    if dates is not None:
+        df = df[df["date"].astype(str).str[:10].isin(dates)]
+    return df

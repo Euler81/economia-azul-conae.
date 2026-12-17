@@ -15,10 +15,10 @@
 - [x] Incorporar muestra de TSM y clorofila-a en `data/sample/` (y descarga real en `data/raw/` si hay credenciales). *Se generó muestra SINTÉTICA etiquetada (`make_sample.py`); el recorte real queda pendiente de credenciales/fuentes.*
 
 ## Fase 2: Pipeline Geoespacial y Features
-- [ ] Limpieza QA: máscaras de nubes/tierra, rangos físicos, grilla común y `cell_id` (`src/preprocessing/clean_grid.py`).
-- [ ] Calcular `sst_anomaly`, `thermal_gradient` (°C/km geodésico), `log_chl_a`, `depth_m`, `in_eez`, `in_mpa` (`src/features/ocean_features.py`).
-- [ ] Exportar `data/processed/marine_grid/` (Parquet particionado por `date`).
-- [ ] Tests en `tests/test_preprocessing.py` y `tests/test_features.py`: CRS, rangos, `cell_id` único por fecha, NaN críticos, gradiente en km correcto (caso sintético conocido).
+- [x] Limpieza QA: máscaras de nubes/tierra, rangos físicos, grilla común y `cell_id` (`src/preprocessing/clean_grid.py`). *Máscaras de tierra/nube se activan por nombre cuando las fuentes las provean [A CONFIRMAR].*
+- [x] Calcular `sst_anomaly`, `thermal_gradient` (°C/km geodésico), `log_chl_a`, `depth_m`, `in_eez`, `in_mpa` (`src/features/ocean_features.py`). *depth_m e in_mpa nulos [A CONFIRMAR]; climatología/período base [A DEFINIR].*
+- [x] Exportar `data/processed/marine_grid/` (Parquet particionado por `date`) (`src/export.py`).
+- [x] Tests en `tests/test_preprocessing.py` y `tests/test_features.py`: CRS, rangos, `cell_id` único por fecha, NaN críticos, gradiente en km (caso sintético conocido), anomalía con climatología conocida, in_eez nulo/con polígono, esquema y lectura de partición.
 
 ## Fase 3: Modelado e IA
 - [ ] Índice compuesto `productivity_score` con pesos documentados (`src/models/score.py`).
@@ -33,6 +33,7 @@
 - [ ] Mostrar en la UI fuente, período, % de celdas válidas y limitaciones.
 - [ ] Probar con 1–2 usuarios no técnicos y ajustar.
 - [ ] Completar `README.md` (instalación, arquitectura, casos de uso, demo) para la presentación.
+- [ ] **[A CONFIRMAR]** El Parquet exporta todo el AOI con celdas vacías (~240.000 por fecha, solo ~16.800 con observación). Decidir si exportar solo celdas con observación para reducir tamaño y mejorar lecturas del dashboard.
 
 ## Fase 5 (Extensión opcional)
 - [ ] Integrar esfuerzo pesquero (Global Fishing Watch) y presión sobre AMP.
