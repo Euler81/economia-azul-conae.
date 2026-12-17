@@ -1,11 +1,16 @@
 """Exportación de artefactos livianos (Parquet particionado por fecha).
 
-Referencias: ARCHITECTURE.md §3.1 (esquema de ``marine_grid``) y §6
-(Parquet particionado; lector de solo lectura para el dashboard).
+Referencias: ARCHITECTURE.md §3.1 (esquema de ``marine_grid``), §3.2
+(esquema de ``predictions``) y §6 (Parquet particionado; lector de solo
+lectura para el dashboard).
 
 Tipos del esquema (ARCHITECTURE §3.1): cell_id int32, date date32, lat/lon
 float64, sst_c/sst_anomaly/chl_a/log_chl_a/thermal_gradient/depth_m float32,
 in_eez/in_mpa bool (nulable), qa_valid bool.
+
+Tipos del esquema (ARCHITECTURE §3.2): cell_id int32, date date32,
+productivity_score float32, anomaly_score float32, anomaly_flag int8,
+model_version string.
 """
 
 from __future__ import annotations
@@ -16,7 +21,9 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from src.config import MARINE_GRID_DIR
+from src.config import MARINE_GRID_DIR, PROCESSED_DIR
+
+PREDICTIONS_DIR: Path = PROCESSED_DIR / "predictions"
 
 MARINE_GRID_SCHEMA = pa.schema(
     [
@@ -33,6 +40,17 @@ MARINE_GRID_SCHEMA = pa.schema(
         pa.field("in_eez", pa.bool_()),
         pa.field("in_mpa", pa.bool_()),
         pa.field("qa_valid", pa.bool_()),
+    ]
+)
+
+PREDICTIONS_SCHEMA = pa.schema(
+    [
+        pa.field("cell_id", pa.int32()),
+        pa.field("date", pa.date32()),
+        pa.field("productivity_score", pa.float32()),
+        pa.field("anomaly_score", pa.float32()),
+        pa.field("anomaly_flag", pa.int8()),
+        pa.field("model_version", pa.string()),
     ]
 )
 
@@ -55,6 +73,39 @@ def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -
         root_path=str(out_dir),
         partition_cols=["date"],
         schema=MARINE_GRID_SCHEMA,
+        existing_data_behavior="delete_matching",
+    )
+    return out_dir
+
+
+def write_predictions(
+    df: pd.DataFrame, out_dir: str | Path = PREDICTIONS_DIR
+) -> Path:
+    """Escribe ``predictions`` particionado por ``date`` (Hive: date=YYYY-MM-DD).
+
+    Solo escribe celdas con ``qa_valid=True`` (documentado en ARCHITECTURE §3.2).
+    Es *idempotente*: las particiones ``date=`` se reemplazan completamente.
+
+    El esquema de Parquet es explícito (:data:`PREDICTIONS_SCHEMA`) para
+    garantizar que ``anomaly_flag`` se guarde como ``int8`` y
+    ``model_version`` como ``string``.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Solo celdas qa_valid.
+    df_valid = df[df["qa_valid"].fillna(False)].copy()
+
+    # Asegurar tipos antes de convertir a PyArrow.
+    df_valid["anomaly_flag"] = df_valid["anomaly_flag"].astype("Int8")
+    df_valid["model_version"] = df_valid["model_version"].astype(str)
+
+    table = pa.Table.from_pandas(df_valid, preserve_index=False, schema=PREDICTIONS_SCHEMA)
+    pq.write_to_dataset(
+        table,
+        root_path=str(out_dir),
+        partition_cols=["date"],
+        schema=PREDICTIONS_SCHEMA,
         existing_data_behavior="delete_matching",
     )
     return out_dir
@@ -86,3 +137,4 @@ def read_marine_grid(
     if dates is not None:
         df = df[df["date"].astype(str).str[:10].isin(dates)]
     return df
+
