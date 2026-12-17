@@ -97,7 +97,7 @@ def test_thermal_gradient_rejects_bad_shape() -> None:
 def test_build_climatology_dayofyear() -> None:
     time = pd.date_range("2010-01-01", periods=365 * 3, freq="D")
     # sst = 15 °C + 5·sin(doy·2π/365) + ruido determinista
-    doy = time.dayofyear
+    doy = time.day_of_year
     vals = 15.0 + 5.0 * np.sin(2.0 * np.pi * np.asarray(doy) / 365.0)
     sst = xr.DataArray(
         np.asarray(vals)[:, None, None],
@@ -127,7 +127,7 @@ def test_build_climatology_warns_short_series() -> None:
 def test_sst_anomaly_known() -> None:
     time = pd.date_range("2010-01-01", periods=365 * 3, freq="D")
     base = 15.0
-    vals = base + 5.0 * np.sin(2.0 * np.pi * np.asarray(time.dayofyear) / 365.0)
+    vals = base + 5.0 * np.sin(2.0 * np.pi * np.asarray(time.day_of_year) / 365.0)
     sst_series = xr.DataArray(
         np.asarray(vals)[:, None, None],
         dims=["time", "lat", "lon"],
@@ -306,10 +306,15 @@ def test_export_parquet_scheme_and_dtypes(tmp_path: Path) -> None:
     schema = pq.read_schema(part_file)
     assert schema.field("cell_id").type == pa.int32()
     assert schema.field("qa_valid").type == pa.bool_()
+    assert schema.field("in_eez").type == pa.bool_()
+    assert schema.field("in_mpa").type == pa.bool_()
 
     leído = read_marine_grid(out_dir, dates=[str(df["date"].min().date())])
     assert len(leído) == len(df[df["date"] == df["date"].min()])
     assert pd.api.types.is_bool_dtype(leído["qa_valid"])
+    # in_mpa (todas nulas) e in_eez deben leerse como "boolean" (nulable)
+    assert leído["in_mpa"].dtype == "boolean"
+    assert leído["in_eez"].dtype == "boolean"
 
 
 def test_read_marine_grid_partition_by_date(tmp_path: Path) -> None:

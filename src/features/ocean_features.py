@@ -135,8 +135,10 @@ def build_climatology(sst_series: xr.DataArray) -> xr.DataArray:
             stacklevel=2,
         )
 
-    climo = sst_series.groupby("time.dayofyear").mean("time")
-    return climo.reindex({"dayofyear": np.arange(1, 367)})
+    climo = sst_series.groupby("time.day_of_year").mean("time")
+    return climo.rename({"day_of_year": "dayofyear"}).reindex(
+        {"dayofyear": np.arange(1, 367)}
+    )
 
 
 def sst_anomaly(sst_c: xr.DataArray, climatology: xr.DataArray) -> xr.DataArray:
@@ -146,7 +148,7 @@ def sst_anomaly(sst_c: xr.DataArray, climatology: xr.DataArray) -> xr.DataArray:
     devuelve :func:`build_climatology`. Si el doy no tiene climatología (NaN),
     la anomalía queda NaN (no se inventan valores).
     """
-    doy = sst_c["time"].dt.dayofyear.values
+    doy = sst_c["time"].dt.day_of_year.values
     climo_t = climatology.sel(dayofyear=doy).rename({"dayofyear": "time"})
     climo_t = climo_t.assign_coords(time=sst_c["time"].values)
     return (sst_c - climo_t).assign_attrs(units="Celsius")

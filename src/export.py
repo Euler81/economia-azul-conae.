@@ -60,6 +60,12 @@ def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -
     return out_dir
 
 
+# Columnas que deben leerse siempre como boolean nulable de pandas,
+    # incluso cuando la partición tiene solo nulos (pyarrow puede devolver
+    # ``object`` o ``bool`` no nulable según el contenido).
+BOOLEAN_COLUMNS: tuple[str, ...] = ("in_eez", "in_mpa", "qa_valid")
+
+
 def read_marine_grid(
     in_dir: str | Path = MARINE_GRID_DIR, dates: list[str] | None = None
 ) -> pd.DataFrame:
@@ -68,8 +74,15 @@ def read_marine_grid(
     Nota: ``date`` es columna de partición (directorio ``date=YYYY-MM-DD``);
     ``pq.read_table`` reconstruye las columnas de partición al leer el
     dataset, y el filtro por fecha se aplica en pandas.
+
+    Las columnas booleanas se fuerzan a ``boolean`` (nulable de pandas) para
+    que ``in_mpa`` totalmente nulo se lea como ``boolean`` y no como
+    ``object``/``bool``.
     """
     df = pq.read_table(str(in_dir)).to_pandas()
+    for col in BOOLEAN_COLUMNS:
+        if col in df.columns:
+            df[col] = df[col].astype("boolean")
     if dates is not None:
         df = df[df["date"].astype(str).str[:10].isin(dates)]
     return df
