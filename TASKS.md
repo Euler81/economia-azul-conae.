@@ -33,6 +33,7 @@
 - [ ] Mostrar en la UI fuente, período, % de celdas válidas y limitaciones.
 - [ ] Probar con 1–2 usuarios no técnicos y ajustar.
 - [ ] Completar `README.md` (instalación, arquitectura, casos de uso, demo) para la presentación.
+- [ ] **[A CONFIRMAR]** El Parquet exporta todo el AOI con celdas vacías (~240.000 por fecha, solo ~16.800 con observación). Decidir si exportar solo celdas con observación para reducir tamaño y mejorar lecturas del dashboard.
 
 ## Fase 5 (Extensión opcional)
 - [ ] Integrar esfuerzo pesquero (Global Fishing Watch) y presión sobre AMP.
