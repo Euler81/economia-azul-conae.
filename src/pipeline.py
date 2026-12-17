@@ -58,13 +58,21 @@ def _load_sample() -> xr.Dataset:
 
 
 def _load_sample_eez() -> gpd.GeoDataFrame | None:
-    """Polígono SINTÉTICO de ZEE de data/sample/ (solo demo/tests)."""
-    if not SAMPLE_ZEE_PATH.is_file():
-        return None
-    eez = gpd.read_file(SAMPLE_ZEE_PATH)
+    """Polígono SINTÉTICO de ZEE de data/sample/ (solo demo/tests).
+
+    Siempre emite el warning de modo sintético cuando se llama, para que el
+    mensaje sea independiente de si el archivo GeoJSON ya existe o no.
+    """
     logger.warning(
         "Usando ZEE SINTÉTICA de data/sample/ (sin valor legal) [A CONFIRMAR]."
     )
+    if not SAMPLE_ZEE_PATH.is_file():
+        logger.warning(
+            "Archivo data/sample/zee_simplified.geojson no encontrado; "
+            "'in_eez' quedará nulo. Generar con: python -m src.ingestion.make_sample"
+        )
+        return None
+    eez = gpd.read_file(SAMPLE_ZEE_PATH)
     return eez
 
 
