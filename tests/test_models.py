@@ -20,7 +20,6 @@ from src.export import (
 )
 from src.features.ocean_features import assemble_marine_grid
 from src.models.explain import explain_cell, train_surrogate
-from src.models.score import FEATURE_COLUMNS as SCORE_FEATURE_COLUMNS
 from src.models.score import compute_productivity_score
 from src.models.train import train_isolation_forest
 from src.preprocessing.clean_grid import apply_qa, build_grid
@@ -74,13 +73,6 @@ def test_isolation_forest_deterministic() -> None:
     np.testing.assert_array_equal(s1, s2)
 
 
-def test_isolation_forest_outlier_flagged() -> None:
-    """Un outlier extremo inyectado queda con anomaly_flag=1."""
-    df = _sample_df()
-    qa_rows = df[df["qa_valid"]]
-    first_idx = qa_rows.index[0]
-    df.loc[first_idx, "sst_c"] = 1000.0
-    df.loc[first_idx, "log_chl_a"] = 1000.0
 
 def test_productivity_score_monotonic_chl() -> None:
     """A igualdad de demás variables, más clorofila → mayor puntaje."""
@@ -154,59 +146,8 @@ def test_isolation_forest_flag_rate_near_percentile() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_predictions_export_idempotent(tmp_path: Path) -> None:
-    """Exportar dos veces no duplica filas."""
-    df = _sample_df()
-    df_scored, _ = compute_productivity_score(df)
-    df_if, _ = train_isolation_forest(df_scored, random_state=42)
-    df_pred = df_if[df_if["qa_valid"].fillna(False)].copy()
-    df_pred["model_version"] = "v0.1.0-test"
-    pred_cols = [
-        "cell_id", "date", "productivity_score",
-        "anomaly_score", "anomaly_flag", "model_version",
-    ]
-    df_pred = df_pred[pred_cols]
-
-    out_dir = tmp_path / "predictions_idem"
-    write_predictions(df_pred, out_dir)
-    write_predictions(df_pred, out_dir)
-
-    all_files = list(out_dir.rglob("*.parquet"))
-    total = sum(pq.read_table(f).num_rows for f in all_files)
-    assert total == len(df_pred), f"Esperado {len(df_pred)}, se leyó {total}"
-
-    pred_rows = []
-    for f in all_files:
-        pred_rows.append(pq.read_table(f).to_pandas())
-    if pred_rows:
-        all_df = pd.concat(pred_rows, ignore_index=True)
-        assert not all_df.duplicated(subset=["cell_id", "date"]).any()
 
 
-def test_predictions_schema_and_dtypes(tmp_path: Path) -> None:
-    """Esquema pyarrow explícito y dtypes correctos."""
-    df = _sample_df()
-    df_scored, _ = compute_productivity_score(df)
-    df_if, _ = train_isolation_forest(df_scored, random_state=42)
-    df_pred = df_if[df_if["qa_valid"].fillna(False)].copy()
-    df_pred["model_version"] = "v0.1.0-test"
-    pred_cols = [
-        "cell_id", "date", "productivity_score",
-        "anomaly_score", "anomaly_flag", "model_version",
-    ]
-    df_pred = df_pred[pred_cols]
-
-    out_dir = tmp_path / "predictions_schema"
-    write_predictions(df_pred, out_dir)
-
-    part_file = next(out_dir.rglob("*.parquet"))
-    schema = pq.read_schema(part_file)
-    assert schema.field("cell_id").type == pa.int32()
-    assert schema.field("date").type == pa.date32()
-    assert schema.field("productivity_score").type == pa.float32()
-    assert schema.field("anomaly_score").type == pa.float32()
-    assert schema.field("anomaly_flag").type == pa.int8()
-    assert schema.field("model_version").type == pa.string()
 
 
 def test_predictions_union_one_to_one_with_marine_grid(tmp_path: Path) -> None:
@@ -230,24 +171,6 @@ def test_predictions_union_one_to_one_with_marine_grid(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_explain_cell_returns_contributions() -> None:
-    """explain_cell devuelve contribución por variable y suma coherente."""
-    df = _sample_df()
-    df_scored, _ = compute_productivity_score(df)
-    surrogate = train_surrogate(df_scored, random_state=42)
-
-    import shap
-
-    explainer = shap.TreeExplainer(surrogate)
-    row = df_scored[df_scored["qa_valid"]].iloc[0]
-    cid = int(row["cell_id"])
-    d = row["date"]
-
-    contrib = explain_cell(surrogate, explainer, df_scored, cid, d)
-    assert contrib is not None
-    assert set(contrib.keys()) == set(SCORE_FEATURE_COLUMNS)
-    for v in contrib.values():
-        assert np.isfinite(v)
 
 
 def test_surrogate_not_capture() -> None:
@@ -263,33 +186,207 @@ def test_surrogate_not_capture() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_run_pipeline_metrics_json_structure(tmp_path: Path) -> None:
+# ---------------------------------------------------------------------------
+# Fase 3: exportación, explicabilidad y pipeline de punta a punta
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Fase 3: exportación, explicabilidad y pipeline de punta a punta
+# ---------------------------------------------------------------------------
+
+
+def _predictions_df() -> pd.DataFrame:
+    """DataFrame con las columnas del esquema de predictions (solo qa_valid)."""
+    pred_cols = [
+        "cell_id",
+        "date",
+        "productivity_score",
+        "anomaly_score",
+        "anomaly_flag",
+        "model_version",
+    ]
+    df = _sample_df()
+    df_scored, _ = compute_productivity_score(df)
+    df_if, _ = train_isolation_forest(df_scored, random_state=42)
+    df_pred = df_if[df_if["qa_valid"].fillna(False)].copy()
+    df_pred["model_version"] = "v0.1.0-test"
+    return df_pred[pred_cols]
+
+
+def test_isolation_forest_outlier_flagged_after_injection() -> None:
+    """Un outlier extremo inyectado en las features queda con anomaly_flag=1."""
+    df = _sample_df()
+    ok = df["qa_valid"].fillna(False).astype(bool)
+    for col in ("sst_c", "log_chl_a", "thermal_gradient"):
+        ok &= df[col].notna()
+    idx = df.index[ok][0]
+    df.loc[idx, ["sst_c", "log_chl_a", "thermal_gradient"]] = 1000.0
+    out, _ = train_isolation_forest(df, random_state=42)
+    assert int(out.loc[idx, "anomaly_flag"]) == 1
+
+
+def test_productivity_score_range_and_nan_outside_qa() -> None:
+    """El puntaje está en [0,1] y es NaN fuera de qa_valid."""
+    scored, _ = compute_productivity_score(_sample_df())
+    qa = scored["qa_valid"].fillna(False).astype(bool)
+    vals = scored.loc[qa, "productivity_score"].dropna()
+    assert len(vals) > 0
+    assert vals.between(0.0, 1.0).all()
+    assert scored.loc[~qa, "productivity_score"].isna().all()
+
+
+def test_productivity_weights_sum_to_one() -> None:
+    from src.config import (
+        PRODUCTIVITY_WEIGHT_ANOMALY,
+        PRODUCTIVITY_WEIGHT_CHL,
+        PRODUCTIVITY_WEIGHT_GRADIENT,
+    )
+
+    total = (
+        PRODUCTIVITY_WEIGHT_ANOMALY
+        + PRODUCTIVITY_WEIGHT_CHL
+        + PRODUCTIVITY_WEIGHT_GRADIENT
+    )
+    assert abs(total - 1.0) < 1e-9
+
+
+def test_predictions_export_idempotent(tmp_path: Path) -> None:
+    """Exportar dos veces no duplica filas ni pares (cell_id, date)."""
+    from src.export import read_predictions
+
+    df_pred = _predictions_df()
+    out_dir = tmp_path / "predictions_idem"
+    write_predictions(df_pred, out_dir)
+    write_predictions(df_pred, out_dir)
+
+    back = read_predictions(out_dir)
+    assert len(back) == len(df_pred)
+    assert not back.duplicated(subset=["cell_id", "date"]).any()
+
+
+def test_predictions_schema_and_dtypes(tmp_path: Path) -> None:
+    """Tipos en disco (ARCHITECTURE §3.2) y date como datetime.date al leer."""
+    import datetime
+
+    from src.export import read_predictions
+
+    df_pred = _predictions_df()
+    out_dir = tmp_path / "predictions_schema"
+    write_predictions(df_pred, out_dir)
+
+    part_dirs = sorted(p.name for p in out_dir.iterdir() if p.is_dir())
+    assert part_dirs
+    assert all(name.startswith("date=") for name in part_dirs)
+
+    # ``date`` es columna de partición: no está dentro de los archivos.
+    schema = pq.read_schema(next(out_dir.rglob("*.parquet")))
+    assert schema.field("cell_id").type == pa.int32()
+    assert schema.field("productivity_score").type == pa.float32()
+    assert schema.field("anomaly_score").type == pa.float32()
+    assert schema.field("anomaly_flag").type == pa.int8()
+    assert schema.field("model_version").type == pa.string()
+
+    back = read_predictions(out_dir)
+    assert all(type(d) is datetime.date for d in back["date"].unique())
+    assert str(back["cell_id"].dtype) == "int32"
+    assert str(back["productivity_score"].dtype) == "float32"
+
+
+def test_write_predictions_accepts_category_date(tmp_path: Path) -> None:
+    """Regresión: date llega como category desde read_marine_grid."""
+    from src.export import read_predictions
+
+    df_pred = _predictions_df()
+    df_pred["date"] = df_pred["date"].astype(str).astype("category")
+    out_dir = tmp_path / "predictions_category"
+    write_predictions(df_pred, out_dir)
+
+    back = read_predictions(out_dir)
+    assert len(back) == len(df_pred)
+
+
+def test_explain_cell_returns_contributions() -> None:
+    """explain_cell: una contribución por variable y suma coherente (SHAP)."""
+    import shap
+
+    from src.models.explain import explain_cell_full
+
+    df_scored, _ = compute_productivity_score(_sample_df())
+    surrogate = train_surrogate(df_scored, random_state=42)
+    feats = list(surrogate.trained_features_)
+    explainer = shap.TreeExplainer(surrogate)
+
+    # Celda con todas las features del sustituto presentes (no de borde).
+    ok = df_scored["qa_valid"].fillna(False).astype(bool)
+    ok &= df_scored["productivity_score"].notna()
+    for f in feats:
+        ok &= df_scored[f].notna()
+    row = df_scored[ok].iloc[0]
+    cid, day = int(row["cell_id"]), row["date"]
+
+    res = explain_cell_full(surrogate, explainer, df_scored, cid, day)
+    assert res is not None
+    assert set(res["contributions"]) == set(feats)
+    total = res["base_value"] + sum(res["contributions"].values())
+    assert abs(total - res["prediction"]) < 1e-4
+
+    simple = explain_cell(surrogate, explainer, df_scored, cid, day)
+    assert simple == res["contributions"]
+
+
+def test_explain_cell_unknown_cell_returns_none() -> None:
+    import shap
+
+    df_scored, _ = compute_productivity_score(_sample_df())
+    surrogate = train_surrogate(df_scored, random_state=42)
+    explainer = shap.TreeExplainer(surrogate)
+    day = df_scored["date"].iloc[0]
+    assert explain_cell(surrogate, explainer, df_scored, -1, day) is None
+
+
+def test_permutation_importance_if_detects_relevant_feature() -> None:
+    from src.models.explain import permutation_importance_if
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(500, 2))
+    imp = permutation_importance_if(
+        lambda a: a[:, 0],
+        X,
+        ("relevante", "irrelevante"),
+        n_repeats=3,
+        random_state=0,
+    )
+    got = dict(zip(imp["feature"], imp["importance"], strict=True))
+    assert got["relevante"] > 0.1
+    assert got["irrelevante"] == 0.0
+
+
+def test_permutation_importance_if_rejects_empty_input() -> None:
+    import pytest
+
+    from src.models.explain import permutation_importance_if
+
+    with pytest.raises(ValueError):
+        permutation_importance_if(lambda a: a[:, 0], np.empty((0, 2)), ("a", "b"))
+
+
+def test_run_pipeline_metrics_json_structure() -> None:
     from src.models.run import _build_metrics
 
     df = _sample_df()
     df_scored, norm_params = compute_productivity_score(df)
     df_if, artifact = train_isolation_forest(df_scored, random_state=42)
 
-    shap_imp = pd.DataFrame(
-        {"feature": ["log_chl_a"], "shap_importance": [0.5]}
-    )
-    if_perm = pd.DataFrame(
-        {"feature": ["log_chl_a"], "importance": [0.5]}
-    )
-
-    weights = {
-        "log_chl_a": 0.5,
-        "thermal_gradient": 0.3,
-        "sst_anomaly": 0.2,
-    }
+    shap_imp = pd.DataFrame({"feature": ["log_chl_a"], "shap_importance": [0.5]})
+    if_perm = pd.DataFrame({"feature": ["log_chl_a"], "importance": [0.5]})
+    weights = {"log_chl_a": 0.5, "thermal_gradient": 0.3, "sst_anomaly": 0.2}
 
     metrics = _build_metrics(
         df_scored, df_if, norm_params, weights, shap_imp, if_perm, artifact
     )
 
     assert metrics["sample_is_synthetic"] is True
-    assert "honesty_note" in metrics
-    assert "surrogate_note" in metrics
     assert "INTERÉS OCEANOGRÁFICO" in metrics["honesty_note"]
     assert "SUSTITUTO" in metrics["surrogate_note"]
     assert "productivity_score_quantiles" in metrics
@@ -297,14 +394,44 @@ def test_run_pipeline_metrics_json_structure(tmp_path: Path) -> None:
     assert "isolation_forest_features" in metrics
 
 
-    all_files = list(out_dir.rglob("*.parquet"))
-    pred_rows = []
-    for f in all_files:
-        pred_rows.append(pq.read_table(f).to_pandas())
-    pred_df = pd.concat(pred_rows, ignore_index=True) if pred_rows else pd.DataFrame()
+def test_run_pipeline_end_to_end_tmp(tmp_path: Path) -> None:
+    """Pipeline completo en directorios temporales, dos corridas seguidas."""
+    import json
+    import math
 
-    marine_q = df[df["qa_valid"].fillna(False)][["cell_id", "date"]]
-    merged = pred_df.merge(marine_q, on=["cell_id", "date"], how="inner")
-    assert len(merged) == len(pred_df), "predictions no se une 1 a 1 con marine_grid qa_valid"
+    from src.export import read_predictions, write_marine_grid
+    from src.models.run import run_pipeline
 
+    grid_dir = tmp_path / "grid"
+    pred_dir = tmp_path / "predictions"
+    model_dir = tmp_path / "models"
+    write_marine_grid(_sample_df(), grid_dir)
 
+    for _ in range(2):
+        res = run_pipeline(
+            source="sample",
+            out_dir=pred_dir,
+            grid_dir=grid_dir,
+            model_dir=model_dir,
+        )
+
+    preds = read_predictions(pred_dir)
+    assert len(preds) == len(res["df_pred"])
+    assert not preds.duplicated(subset=["cell_id", "date"]).any()
+    assert (model_dir / "isolation_forest.joblib").exists()
+
+    def _reject_constant(name: str) -> None:
+        raise ValueError(f"metrics.json contiene {name}")
+
+    text = (model_dir / "metrics.json").read_text(encoding="utf-8")
+    metrics = json.loads(text, parse_constant=_reject_constant)
+    assert metrics["sample_is_synthetic"] is True
+
+    for key, field in (
+        ("shap_global_importance", "shap_importance"),
+        ("isolation_forest_feature_importance", "importance"),
+    ):
+        assert metrics[key], f"{key} vacío"
+        for item in metrics[key]:
+            value = item[field]
+            assert value is not None and math.isfinite(value), f"{key}: {item}"

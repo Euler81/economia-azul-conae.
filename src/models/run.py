@@ -19,10 +19,12 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from src.config import (
     ANOMALY_PERCENTILE,
+    MARINE_GRID_DIR,
     MODEL_VERSION,
     PRODUCTIVITY_WEIGHT_ANOMALY,
     PRODUCTIVITY_WEIGHT_CHL,
@@ -34,7 +36,6 @@ from src.models.explain import (
     shap_global_importance,
     train_surrogate,
 )
-from src.models.score import FEATURE_COLUMNS as SCORE_FEATURE_COLUMNS
 from src.models.score import (
     SCORE_COMPONENTS,
     NormParams,
@@ -44,16 +45,28 @@ from src.models.train import IFArtifact, save_artifact, train_isolation_forest
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_MODEL_DIR = Path("models")
 
-def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) -> dict:
+
+def run_pipeline(
+    source: str = "sample",
+    out_dir: str | Path = PREDICTIONS_DIR,
+    grid_dir: str | Path = MARINE_GRID_DIR,
+    model_dir: str | Path = DEFAULT_MODEL_DIR,
+) -> dict:
     """Ejecuta el pipeline completo de modelos.
 
     Parámetros
     ----------
     source : str
-        Solo ``"sample``" está soportado (sin credenciales).
+        Solo ``"sample"`` está soportado (sin credenciales).
     out_dir : str | Path
         Directorio de salida para predictions Parquet.
+    grid_dir : str | Path
+        Directorio de entrada con ``marine_grid`` (Parquet particionado).
+    model_dir : str | Path
+        Directorio de salida para ``isolation_forest.joblib`` y
+        ``metrics.json``.
 
     Retorna
     -------
@@ -66,8 +79,10 @@ def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) 
             "[A CONFIRMAR] (ver DATA_SOURCES.md)."
         )
 
+    model_dir = Path(model_dir)
+
     # 1. Leer marine_grid (siempre con read_marine_grid, nunca pd.read_parquet pelado).
-    df = read_marine_grid()
+    df = read_marine_grid(grid_dir)
     logger.info("marine_grid leído: %d filas, %d fechas", len(df), df["date"].nunique())
 
     # 2. Índice compuesto de productividad.
@@ -101,15 +116,25 @@ def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) 
     surrogate = train_surrogate(df, random_state=42)
     shap_imp = shap_global_importance(surrogate, df, random_state=42)
 
-    # Importancia de Isolation Forest por permutación (sobre qa_valid y sin NaN).
-    qa_mask = df["qa_valid"].fillna(False).to_numpy(dtype=bool)
-    avail_feats = [f for f in SCORE_FEATURE_COLUMNS if f in df.columns]
-    mask = qa_mask.copy()
-    for f in avail_feats:
-        mask = mask & df[f].notna().to_numpy(dtype=bool)
-    X_if = df.loc[mask, avail_feats].to_numpy(dtype=float)
+    # Importancia del Isolation Forest por permutación, usando solo las
+    # features con las que el modelo se entrenó realmente (sin sst_anomaly si
+    # es todo NaN) y celdas qa_valid sin NaN.
+    if_features = tuple(if_artifact.features)
+    if_model = getattr(if_artifact, "model", None)
+    if if_model is None:
+        raise AttributeError(
+            "IFArtifact no expone el modelo en el atributo 'model'; "
+            "ajustar run.py al nombre real (ver src/models/train.py)."
+        )
+    ok = df["qa_valid"].fillna(False).to_numpy(dtype=bool)
+    for f in if_features:
+        ok = ok & df[f].notna().to_numpy(dtype=bool)
+    X_if = df.loc[ok, list(if_features)].to_numpy(dtype=float)
     if_perm = permutation_importance_if(
-        tuple(avail_feats), X_if, X_if.std(axis=0), random_state=42
+        lambda a: -if_model.score_samples(a),
+        X_if,
+        if_features,
+        random_state=42,
     )
 
     # 5. Exportar predictions (solo qa_valid, idempotente).
@@ -126,12 +151,10 @@ def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) 
     ]
     df_pred = df_pred[pred_cols]
     write_predictions(df_pred, out_dir)
-    logger.info(
-        "predictions exportado: %d filas en %s", len(df_pred), out_dir
-    )
+    logger.info("predictions exportado: %d filas en %s", len(df_pred), out_dir)
 
     # 6. Guardar artefacto Isolation Forest.
-    model_path = Path("models") / "isolation_forest.joblib"
+    model_path = model_dir / "isolation_forest.joblib"
     model_path.parent.mkdir(parents=True, exist_ok=True)
     save_artifact(if_artifact, model_path)
     logger.info("Artefacto Isolation Forest guardado en %s", model_path)
@@ -140,10 +163,10 @@ def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) 
     metrics = _build_metrics(
         df, df_pred, norm_params, weights, shap_imp, if_perm, if_artifact
     )
-    metrics_path = Path("models") / "metrics.json"
+    metrics_path = model_dir / "metrics.json"
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     with open(metrics_path, "w", encoding="utf-8") as f:
-        json.dump(metrics, f, indent=2, ensure_ascii=False, default=str)
+        json.dump(_json_safe(metrics), f, indent=2, ensure_ascii=False, default=str)
     logger.info("metrics.json escrito en %s", metrics_path)
 
     return {
@@ -154,6 +177,17 @@ def run_pipeline(source: str = "sample", out_dir: str | Path = PREDICTIONS_DIR) 
         "model_path": model_path,
         "metrics_path": metrics_path,
     }
+
+
+def _json_safe(obj):
+    """Convierte NaN/inf a ``None`` para que el JSON sea válido (sin 'NaN')."""
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, float | np.floating):
+        return float(obj) if np.isfinite(obj) else None
+    return obj
 
 
 def _build_metrics(
@@ -232,19 +266,21 @@ def _build_metrics(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """CLI del pipeline de modelos."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--source", choices=["sample", "remote"], default="sample"
-    )
-    parser.add_argument(
-        "--out-dir", default=str(PREDICTIONS_DIR)
-    )
+    parser.add_argument("--source", choices=["sample", "remote"], default="sample")
+    parser.add_argument("--out-dir", default=str(PREDICTIONS_DIR))
+    parser.add_argument("--grid-dir", default=str(MARINE_GRID_DIR))
+    parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR))
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
-    run_pipeline(source=args.source, out_dir=args.out_dir)
+    run_pipeline(
+        source=args.source,
+        out_dir=args.out_dir,
+        grid_dir=args.grid_dir,
+        model_dir=args.model_dir,
+    )
 
 
 if __name__ == "__main__":

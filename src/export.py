@@ -55,6 +55,19 @@ PREDICTIONS_SCHEMA = pa.schema(
 )
 
 
+def _normalize_date(values: pd.Series) -> pd.Series:
+    """Convierte fechas (category, str, Timestamp o date) a ``datetime.date``.
+
+    ``read_marine_grid`` devuelve ``date`` como ``category`` (viene de la
+    partición Hive); pyarrow no puede convertir eso a ``date32`` directamente.
+    Solo se usan los primeros 10 caracteres (``YYYY-MM-DD``).
+    """
+    parsed = pd.to_datetime(values.astype(str).str[:10], errors="coerce")
+    if parsed.isna().any():
+        raise ValueError("La columna 'date' tiene valores nulos o no parseables.")
+    return parsed.dt.date
+
+
 def write_marine_grid(df: pd.DataFrame, out_dir: str | Path = MARINE_GRID_DIR) -> Path:
     """Escribe ``marine_grid`` particionado por ``date`` (Hive: date=YYYY-MM-DD).
 
@@ -86,6 +99,9 @@ def write_predictions(
     Solo escribe celdas con ``qa_valid=True`` (documentado en ARCHITECTURE §3.2).
     Es *idempotente*: las particiones ``date=`` se reemplazan completamente.
 
+    ``date`` puede llegar como ``category``, ``str``, ``Timestamp`` o ``date``:
+    se normaliza a ``datetime.date`` antes de aplicar el esquema.
+
     El esquema de Parquet es explícito (:data:`PREDICTIONS_SCHEMA`) para
     garantizar que ``anomaly_flag`` se guarde como ``int8`` y
     ``model_version`` como ``string``.
@@ -95,16 +111,19 @@ def write_predictions(
 
     # Solo celdas qa_valid (si la columna existe; si no, se asume todas válidas).
     if "qa_valid" in df.columns:
-        df_valid = df[df["qa_valid"].fillna(False)].copy()
+        df_valid = df[df["qa_valid"].fillna(False).astype(bool)].copy()
     else:
         df_valid = df.copy()
 
-    # Asegurar tipos antes de convertir a PyArrow.
+    # Normalizar tipos antes de convertir a PyArrow.
+    df_valid["date"] = _normalize_date(df_valid["date"])
     df_valid["anomaly_flag"] = df_valid["anomaly_flag"].astype("Int8")
-    # Forzar string explícito para evitar que pandas lo convierta a category.
     df_valid["model_version"] = df_valid["model_version"].astype("string")
+    df_valid = df_valid[[field.name for field in PREDICTIONS_SCHEMA]]
 
-    table = pa.Table.from_pandas(df_valid, preserve_index=False, schema=PREDICTIONS_SCHEMA)
+    table = pa.Table.from_pandas(
+        df_valid, preserve_index=False, schema=PREDICTIONS_SCHEMA
+    )
     pq.write_to_dataset(
         table,
         root_path=str(out_dir),
@@ -115,9 +134,9 @@ def write_predictions(
     return out_dir
 
 
-# Columnas que deben leerse siempre como boolean nulable de pandas,
-    # incluso cuando la partición tiene solo nulos (pyarrow puede devolver
-    # ``object`` o ``bool`` no nulable según el contenido).
+# Columnas que deben leerse siempre como boolean nulable de pandas, incluso
+# cuando la partición tiene solo nulos (pyarrow puede devolver ``object`` o
+# ``bool`` no nulable según el contenido).
 BOOLEAN_COLUMNS: tuple[str, ...] = ("in_eez", "in_mpa", "qa_valid")
 
 
@@ -142,3 +161,29 @@ def read_marine_grid(
         df = df[df["date"].astype(str).str[:10].isin(dates)]
     return df
 
+
+def read_predictions(
+    in_dir: str | Path = PREDICTIONS_DIR, dates: list[str] | None = None
+) -> pd.DataFrame:
+    """Lee ``predictions`` (solo lectura) con los tipos de ARCHITECTURE §3.2.
+
+    ``date`` es columna de partición Hive y se devuelve como ``datetime.date``
+    (equivalente a ``date32``). ``anomaly_flag`` se devuelve como ``Int8``
+    nulable de pandas (``int8`` en disco): una celda sin puntaje de anomalía
+    queda como nulo y no se confunde con ``0``.
+    """
+    df = pq.read_table(str(in_dir)).to_pandas()
+    df["date"] = _normalize_date(df["date"])
+    df = df.astype(
+        {
+            "cell_id": "int32",
+            "productivity_score": "float32",
+            "anomaly_score": "float32",
+            "anomaly_flag": "Int8",
+            "model_version": "string",
+        }
+    )
+    if dates is not None:
+        wanted = {str(d)[:10] for d in dates}
+        df = df[df["date"].astype(str).isin(wanted)]
+    return df.reset_index(drop=True)
