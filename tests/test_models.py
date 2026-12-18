@@ -74,50 +74,8 @@ def test_isolation_forest_deterministic() -> None:
 
 
 
-def test_productivity_score_monotonic_chl() -> None:
-    """A igualdad de demás variables, más clorofila → mayor puntaje."""
-    df = _sample_df()
-    base = compute_productivity_score(df)[0]
-    row = base[base["qa_valid"]].iloc[0].copy()
-    cid = row["cell_id"]
-    d = row["date"]
-
-    df_high = base.copy()
-    df_high.loc[
-        (df_high["cell_id"] == cid) & (df_high["date"] == d), "log_chl_a"
-    ] = row["log_chl_a"] + 1.0
-    high = compute_productivity_score(df_high)[0]
-    score_high = high.loc[
-        (high["cell_id"] == cid) & (high["date"] == d), "productivity_score"
-    ].iloc[0]
-
-    score_base = base.loc[
-        (base["cell_id"] == cid) & (base["date"] == d), "productivity_score"
-    ].iloc[0]
-    assert score_high > score_base
 
 
-def test_productivity_score_monotonic_gradient() -> None:
-    """A igualdad de demás variables, más gradiente → mayor puntaje."""
-    df = _sample_df()
-    base = compute_productivity_score(df)[0]
-    row = base[base["qa_valid"]].iloc[0].copy()
-    cid = row["cell_id"]
-    d = row["date"]
-
-    df_high = base.copy()
-    df_high.loc[
-        (df_high["cell_id"] == cid) & (df_high["date"] == d), "thermal_gradient"
-    ] = row["thermal_gradient"] + 0.1
-    high = compute_productivity_score(df_high)[0]
-    score_high = high.loc[
-        (high["cell_id"] == cid) & (high["date"] == d), "productivity_score"
-    ].iloc[0]
-
-    score_base = base.loc[
-        (base["cell_id"] == cid) & (base["date"] == d), "productivity_score"
-    ].iloc[0]
-    assert score_high >= score_base
 
 
 def test_productivity_score_sst_anomaly_all_nan_renormalizes() -> None:
@@ -435,3 +393,107 @@ def test_run_pipeline_end_to_end_tmp(tmp_path: Path) -> None:
         for item in metrics[key]:
             value = item[field]
             assert value is not None and math.isfinite(value), f"{key}: {item}"
+
+
+# ---------------------------------------------------------------------------
+# Fase 3 (cierre): monotonía estricta, frente térmico y pesos efectivos
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Fase 3 (cierre): monotonía estricta, frente térmico y pesos efectivos
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Fase 3 (cierre): monotonía estricta, frente térmico y pesos efectivos
+# ---------------------------------------------------------------------------
+
+
+def _mid_range_row(scored: pd.DataFrame) -> pd.Series:
+    """Celda qa_valid con clorofila y gradiente en el rango central (p25-p75)."""
+    ok = scored["qa_valid"].fillna(False).astype(bool)
+    for col in ("log_chl_a", "thermal_gradient"):
+        ok &= scored[col].notna()
+    valid = scored[ok]
+    mask = pd.Series(True, index=valid.index)
+    for col in ("log_chl_a", "thermal_gradient"):
+        lo, hi = valid[col].quantile([0.25, 0.75])
+        mask &= valid[col].between(lo, hi)
+    return valid[mask].iloc[0]
+
+
+def _score_of(scored: pd.DataFrame, cid: object, day: object) -> float:
+    sel = (scored["cell_id"] == cid) & (scored["date"] == day)
+    return float(scored.loc[sel, "productivity_score"].iloc[0])
+
+
+def _assert_strictly_increasing(col: str, step_fraction: float = 0.05) -> None:
+    """Subir solo ``col`` (5% del rango p5-p95) sube el puntaje, estrictamente."""
+    base, _ = compute_productivity_score(_sample_df())
+    row = _mid_range_row(base)
+    cid, day = row["cell_id"], row["date"]
+
+    ok = base["qa_valid"].fillna(False).astype(bool) & base[col].notna()
+    spread = base.loc[ok, col].quantile(0.95) - base.loc[ok, col].quantile(0.05)
+
+    bumped = base.copy()
+    # float64 para escribir el valor sin pérdida (pandas 3 es estricto con dtypes).
+    bumped[col] = bumped[col].astype("float64")
+    sel = (bumped["cell_id"] == cid) & (bumped["date"] == day)
+    bumped.loc[sel, col] = float(row[col] + step_fraction * spread)
+    after, _ = compute_productivity_score(bumped)
+
+    assert _score_of(after, cid, day) > _score_of(base, cid, day)
+
+
+def test_productivity_score_strictly_increases_with_chl() -> None:
+    _assert_strictly_increasing("log_chl_a")
+
+
+def test_productivity_score_strictly_increases_with_gradient() -> None:
+    _assert_strictly_increasing("thermal_gradient")
+
+
+def test_productivity_score_partial_correlation_with_gradient_positive() -> None:
+    """Chequeo de lógica (no científico): a clorofila controlada, más gradiente
+    implica más puntaje.
+
+    En la grilla de prueba la clorofila y el gradiente están entrelazados
+    (celdas de gradiente alto con clorofila baja), así que comparar la media de
+    "frente" contra "fondo" mezcla ambos efectos. Se quita el efecto lineal de
+    la clorofila en ambas variables y se correlacionan los residuos.
+    """
+    scored, _ = compute_productivity_score(_sample_df())
+    ok = scored["qa_valid"].fillna(False).astype(bool)
+    for col in ("log_chl_a", "thermal_gradient", "productivity_score"):
+        ok &= scored[col].notna()
+    valid = scored[ok]
+    chl = valid["log_chl_a"].to_numpy(dtype=float)
+
+    def _residual(y: np.ndarray) -> np.ndarray:
+        slope, intercept = np.polyfit(chl, y, 1)
+        return y - (slope * chl + intercept)
+
+    r_grad = _residual(valid["thermal_gradient"].to_numpy(dtype=float))
+    r_score = _residual(valid["productivity_score"].to_numpy(dtype=float))
+    assert np.corrcoef(r_grad, r_score)[0, 1] > 0.5
+
+
+def test_metrics_effective_weights_exclude_inactive_component() -> None:
+    from src.models.run import _build_metrics
+
+    df_scored, norm_params = compute_productivity_score(_sample_df())
+    df_if, artifact = train_isolation_forest(df_scored, random_state=42)
+    shap_imp = pd.DataFrame({"feature": ["log_chl_a"], "shap_importance": [0.5]})
+    if_perm = pd.DataFrame({"feature": ["log_chl_a"], "importance": [0.5]})
+    weights = {"log_chl_a": 0.5, "thermal_gradient": 0.3, "sst_anomaly": 0.2}
+
+    metrics = _build_metrics(
+        df_scored, df_if, norm_params, weights, shap_imp, if_perm, artifact
+    )
+    eff = metrics["effective_weights"]
+    assert "sst_anomaly" not in eff  # todo NaN en la muestra: no participa
+    assert abs(sum(eff.values()) - 1.0) < 1e-9
+    assert abs(eff["log_chl_a"] - 0.5 / 0.8) < 1e-9
+    assert abs(eff["thermal_gradient"] - 0.3 / 0.8) < 1e-9

@@ -226,6 +226,13 @@ def _build_metrics(
     n_with_score = int(df_pred["anomaly_score"].notna().sum())
     anomaly_rate = float(n_flags / n_with_score) if n_with_score > 0 else 0.0
 
+    # Pesos efectivos: los configurados, sin componentes inactivos (todo NaN) y renormalizados.
+    active_w = {k: v for k, v in weights.items() if k in active_components}
+    total_w = sum(active_w.values())
+    effective_weights = (
+        {k: v / total_w for k, v in active_w.items()} if total_w > 0 else {}
+    )
+
     # Normalización serializable.
     norm_serializable = {
         "log_chl_a": norm_params.log_chl_a,
@@ -243,6 +250,7 @@ def _build_metrics(
         "n_dates": int(df["date"].nunique()),
         "active_components": active_components,
         "weights": weights,
+        "effective_weights": effective_weights,
         "norm_params": norm_serializable,
         "anomaly_percentile": ANOMALY_PERCENTILE,
         "n_anomaly_flags": n_flags,
