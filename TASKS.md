@@ -21,11 +21,13 @@
 - [x] Tests en `tests/test_preprocessing.py` y `tests/test_features.py`: CRS, rangos, `cell_id` único por fecha, NaN críticos, gradiente en km (caso sintético conocido), anomalía con climatología conocida, in_eez nulo/con polígono, esquema y lectura de partición.
 
 ## Fase 3: Modelado e IA
-- [ ] Índice compuesto `productivity_score` con pesos documentados (`src/models/score.py`).
-- [ ] Baseline Isolation Forest y umbral de `anomaly_flag` (`src/models/train.py`).
-- [ ] Modelo sustituto LightGBM y explicabilidad SHAP (`src/models/explain.py`).
-- [ ] Exportar `data/processed/predictions/`, `models/*.joblib` y `models/metrics.json`.
+- [x] Índice compuesto `productivity_score` con pesos documentados (`src/models/score.py`).
+- [x] Baseline Isolation Forest y umbral de `anomaly_flag` (`src/models/train.py`).
+- [x] Modelo sustituto LightGBM y explicabilidad SHAP (`src/models/explain.py`).
+- [x] Exportar `data/processed/predictions/`, `models/*.joblib` y `models/metrics.json`.
 - [ ] Validación: estabilidad temporal del score, revisión científica en 2–3 eventos conocidos (ej. frente del talud, floración), sin target falso.
+
+> Validación científica real (comparar el puntaje con eventos conocidos, como el frente del talud o floraciones) pendiente de datos reales [A CONFIRMAR]. Con la muestra sintética solo se verifica la lógica (ver `tests/test_models.py`).
 
 ## Fase 4: Visualización y Entregable
 - [ ] Mapa interactivo con capas TSM, clorofila, frentes, puntaje, ZEE y AMP (`src/visualization/maps.py`).

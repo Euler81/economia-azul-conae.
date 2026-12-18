@@ -31,6 +31,9 @@ cp .env.example .env             # completar credenciales solo si se usan datos 
 # Pipeline con datos de muestra (sin credenciales)
 python -m src.pipeline --source sample
 
+# Modelos: puntaje de productividad, anomalías y explicabilidad
+python -m src.models.run --source sample
+
 # Dashboard
 streamlit run app/main.py
 
@@ -38,6 +41,23 @@ streamlit run app/main.py
 ruff check .
 pytest tests/
 ```
+
+## Modelos (Fase 3)
+
+`python -m src.models.run --source sample` lee `marine_grid` y genera:
+
+- `data/processed/predictions/` (Parquet particionado por fecha):
+  `productivity_score`, `anomaly_score` y `anomaly_flag`. Solo celdas con QA
+  válido. Las celdas de borde sin gradiente quedan con puntaje nulo
+  ("sin evaluar"), no en cero.
+- `models/isolation_forest.joblib` (no versionado) y `models/metrics.json`
+  (importancia de variables, pesos efectivos y notas de honestidad).
+
+> **Advertencia:** el puntaje mide *interés oceanográfico* (clorofila y frentes
+> térmicos), **no captura esperada**: el MVP no tiene datos de captura ni de
+> esfuerzo pesquero. Con la muestra sintética los resultados solo validan la
+> lógica del código y **no tienen valor científico**. LightGBM es un modelo
+> sustituto para explicar el puntaje; su ajuste no es una validación.
 
 ## Datos de muestra (sintéticos)
 

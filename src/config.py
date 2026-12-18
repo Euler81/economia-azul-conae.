@@ -115,3 +115,28 @@ SAMPLE_BBOX: AOIBBox = AOIBBox(-60.0, -54.0, -45.0, -38.0)
 SAMPLE_SST_PATH: Path = SAMPLE_DIR / "sst_synthetic.nc"
 SAMPLE_CHL_PATH: Path = SAMPLE_DIR / "chl_synthetic.nc"
 SAMPLE_ZEE_PATH: Path = SAMPLE_DIR / "zee_simplified.geojson"
+
+# Modelo -------------------------------------------------------------------------
+# Versión del artefacto de modelos (se registra en metrics.json y en el Parquet).
+MODEL_VERSION: str = os.getenv("MODEL_VERSION", "v0.1.0-fase3")
+
+# Pesos del índice compuesto de productividad (ARCHITECTURE.md §4).
+# Justificación científica:
+#   - clorofila-a (log10): proxy de biomasa fitoplanctónica → mayor productividad.
+#   - gradiente térmico: frentes son zonas de agregación de organismos.
+#   - anomalía SST: desviaciones térmicas indican condiciones inusuales de interés.
+# Los pesos deben sumar 1.0.
+PRODUCTIVITY_WEIGHT_CHL: float = float(os.getenv("PRODUCTIVITY_WEIGHT_CHL", "0.5"))
+PRODUCTIVITY_WEIGHT_GRADIENT: float = float(
+    os.getenv("PRODUCTIVITY_WEIGHT_GRADIENT", "0.3")
+)
+PRODUCTIVITY_WEIGHT_ANOMALY: float = float(
+    os.getenv("PRODUCTIVITY_WEIGHT_ANOMALY", "0.2")
+)
+
+# Umbral (percentil) para anomaly_flag de Isolation Forest.
+ANOMALY_PERCENTILE: float = float(os.getenv("ANOMALY_PERCENTILE", "99"))
+
+# Cuantiles para normalización robusta (p5–p95, recorte a [0,1]).
+NORM_Q_LOW: float = float(os.getenv("NORM_Q_LOW", "5"))
+NORM_Q_HIGH: float = float(os.getenv("NORM_Q_HIGH", "95"))
