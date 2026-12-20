@@ -30,13 +30,15 @@
 > Validación científica real (comparar el puntaje con eventos conocidos, como el frente del talud o floraciones) pendiente de datos reales [A CONFIRMAR]. Con la muestra sintética solo se verifica la lógica (ver `tests/test_models.py`).
 
 ## Fase 4: Visualización y Entregable
-- [ ] Mapa interactivo con capas TSM, clorofila, frentes, puntaje, ZEE y AMP (`src/visualization/maps.py`).
+- [x] Mapa interactivo con capas TSM, clorofila, frentes, puntaje, ZEE y AMP (`src/visualization/maps.py`).
 - [ ] Dashboard en `app/main.py`: selector de fecha/región, series temporales, panel de alertas, exportación de reporte.
 - [ ] Mostrar en la UI fuente, período, % de celdas válidas y limitaciones.
 - [ ] Probar con 1–2 usuarios no técnicos y ajustar.
 - [ ] Completar `README.md` (instalación, arquitectura, casos de uso, demo) para la presentación.
-- [ ] **[A CONFIRMAR]** El Parquet exporta todo el AOI con celdas vacías (~240.000 por fecha, solo ~16.800 con observación). Decidir si exportar solo celdas con observación para reducir tamaño y mejorar lecturas del dashboard.
+- [x] Parquet: se mantiene el esquema (todo el AOI) y el dashboard lee con filtros de partición y de columnas (`load_day`: ~0,24 s por fecha con 16.800 celdas). Reevaluar exportar solo las celdas observadas cuando haya datos reales.
 
 ## Fase 5 (Extensión opcional)
 - [ ] Integrar esfuerzo pesquero (Global Fishing Watch) y presión sobre AMP.
 - [ ] Modelo supervisado con proxy de esfuerzo y validación espacio-temporal.
+
+> Estado Fase 4: la 4A (capa de datos, mapas, gráficos, explicación exacta del puntaje, reporte y vista previa en `src/visualization/`) está completa y probada. Falta la 4B: la app de Streamlit en `app/main.py`, las pruebas con usuarios y el README final.
