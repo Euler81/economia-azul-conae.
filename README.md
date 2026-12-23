@@ -18,7 +18,7 @@ Prototipo para el desafío **Innovatón Space + CONAE**: transforma datos sateli
 
 ## Instalación
 ```bash
-git clone <URL_DEL_REPO>
+git clone https://github.com/Euler81/economia-azul-conae..git
 cd economia-azul-conae
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -41,6 +41,58 @@ streamlit run app/main.py
 ruff check .
 pytest tests/
 ```
+
+## Dashboard (Fase 4)
+
+Con los datos ya generados (ver **Uso**: `python -m src.pipeline --source sample` y
+`python -m src.models.run --source sample`):
+
+```bash
+streamlit run app/main.py
+```
+
+Se abre en `http://localhost:8501`. Los mapas base se cargan desde internet.
+
+| Pestaña | Qué muestra |
+| :--- | :--- |
+| Mapa | Una capa a la vez (temperatura, clorofila-a, gradiente térmico, puntaje o anomalía térmica) como imagen sobre el mapa, con la ZEE, las anomalías y un popup por clic. |
+| Series temporales | Media y banda p10 a p90 por fecha de la variable elegida. |
+| Alertas y explicación | Las anomalías más fuertes y la contribución exacta de cada componente al puntaje de una celda. |
+| Modelo | Importancia de variables (SHAP y permutación) y distribución del puntaje. |
+| Reporte | Descarga de un CSV y de un reporte HTML autocontenido. |
+| Acerca de | Fuente, período, cobertura y limitaciones. |
+
+La barra lateral permite elegir la fecha, la capa, la región (toda el área o una caja
+geográfica) y si se muestran solo las celdas dentro de la ZEE.
+
+Reglas que respeta la interfaz:
+
+- Una celda sin puntaje es "sin evaluar": se dibuja en gris y se cuenta aparte. Nunca se
+  cuenta como cero.
+- Una capa sin datos (por ejemplo la anomalía térmica, que necesita una climatología) se
+  explica en lugar de dibujarse vacía.
+- Con datos sintéticos, el mapa, los gráficos y el reporte lo rotulan.
+- La explicación por celda recalcula el puntaje con la misma normalización del índice y
+  su suma reproduce el valor guardado.
+
+Vista previa del mapa sin Streamlit (escribe `data/processed/preview_map.html`):
+
+```bash
+python -m src.visualization.preview --date 2024-03-15 --layer productivity_score
+```
+
+### Estructura de la capa de visualización
+
+| Módulo | Responsabilidad |
+| :--- | :--- |
+| `src/visualization/data.py` | Lectura por fecha y columnas, filtros de región, resumen y series. |
+| `src/visualization/maps.py` | Mapa de folium con capa raster, leyenda, ZEE, anomalías y popup. |
+| `src/visualization/charts.py` | Gráficos de Plotly con unidades en español. |
+| `src/visualization/explain_view.py` | Contribución exacta de cada componente al puntaje. |
+| `src/visualization/report.py` | Reporte CSV y HTML. |
+| `src/visualization/preview.py` | Vista previa del mapa sin Streamlit. |
+| `src/visualization/dashboard.py` | Lógica del dashboard, sin dependencias de Streamlit. |
+| `app/main.py` | Solo la interfaz de Streamlit. |
 
 ## Modelos (Fase 3)
 

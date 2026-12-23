@@ -41,6 +41,15 @@ from src.config import GRID_RES_DEG
 GRAY_RGBA: tuple[int, int, int, int] = (160, 160, 160, 220)
 _MAX_POPUP_CELLS = 60_000
 
+# (proveedor de xyzservices, nombre en el control de capas). El primero es el inicial.
+# OpenStreetMap bloquea los pedidos sin Referer (por ejemplo un HTML abierto desde el
+# disco) y CartoDB ahora exige clave de API, por eso el mapa base inicial es el de Esri.
+BASEMAPS: tuple[tuple[str, str], ...] = (
+    ("Esri.WorldGrayCanvas", "Mapa claro (Esri)"),
+    ("OpenStreetMap", "Calles (OpenStreetMap)"),
+    ("Esri.WorldImagery", "Satélite (Esri)"),
+)
+
 _STOPS: dict[str, tuple[str, ...]] = {
     "viridis": (
         "#440154",
@@ -317,12 +326,12 @@ def _legend_html(
     else:
         mid = (lo + hi) / 2.0
     unit = f" ({escape(spec.unit)})" if spec.unit else ""
-    parts = [
-        ("<div style=\"position:fixed;bottom:24px;left:12px;z-index:9999;"
+    box_style = (
+        "position:fixed;bottom:24px;left:12px;z-index:9999;"
         "background:rgba(255,255,255,.93);padding:8px 10px;border-radius:6px;"
-        "box-shadow:0 1px 4px rgba(0,0,0,.35);font:12px/1.35 sans-serif;max-width:270px;\">"),
-        f"<b>{escape(spec.label)}</b>{unit}",
-    ]
+        "box-shadow:0 1px 4px rgba(0,0,0,.35);font:12px/1.35 sans-serif;max-width:270px;"
+    )
+    parts = [f'<div style="{box_style}">', f"<b>{escape(spec.label)}</b>{unit}"]
     if day:
         parts.append(f"<br>Fecha: {escape(day)}")
     gradient = f"linear-gradient(to right,{stops})"
@@ -426,6 +435,46 @@ class _CellPopup(MacroElement):
         )
 
 
+class _AutoFit(MacroElement):
+    """Re-encuadra el mapa cuando cambia el tamaño real del contenedor.
+
+    Leaflet mide el contenedor una sola vez al iniciar. Dentro de un iframe (por
+    ejemplo el de Streamlit) el tamaño puede cambiar después, y entonces el mapa
+    queda con el zoom bien pero desplazado. Se vuelve a medir y encuadrar con
+    ``ResizeObserver`` y con los eventos ``load`` y ``resize``, hasta que la persona
+    mueve o hace zoom: desde ahí se respeta su vista.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+        (function () {
+          var map = {{ this._parent.get_name() }};
+          var bounds = {{ this.bounds_json }};
+          var el = map.getContainer();
+          var userMoved = false;
+          ["mousedown", "wheel", "touchstart", "keydown"].forEach(function (name) {
+            el.addEventListener(name, function () { userMoved = true; }, { passive: true });
+          });
+          function refit() {
+            if (userMoved) { return; }
+            map.invalidateSize({ animate: false });
+            map.fitBounds(bounds, { animate: false });
+          }
+          if (typeof ResizeObserver !== "undefined") { new ResizeObserver(refit).observe(el); }
+          window.addEventListener("resize", refit);
+          window.addEventListener("load", function () { setTimeout(refit, 100); });
+        })();
+        {% endmacro %}
+        """
+    )
+
+    def __init__(self, bounds: list[list[float]]) -> None:
+        super().__init__()
+        self._name = "AutoFit"
+        self.bounds_json = json.dumps(bounds)
+
+
 def _eez_geojson(eez: Any) -> dict[str, Any] | None:
     """GeoJSON en EPSG:4326 desde un GeoDataFrame (o algo con ``crs`` y ``to_json``)."""
     if eez is None:
@@ -437,6 +486,20 @@ def _eez_geojson(eez: Any) -> dict[str, Any] | None:
     return json.loads(gdf.to_json())
 
 
+def _add_basemaps(m: folium.Map, default: str) -> None:
+    """Agrega los mapas base; ``default`` es el que se muestra al abrir."""
+    labels = dict(BASEMAPS)
+    order = [default, *[name for name, _ in BASEMAPS if name != default]]
+    for position, name in enumerate(order):
+        folium.TileLayer(
+            tiles=name,
+            name=labels.get(name, name),
+            overlay=False,
+            control=True,
+            show=position == 0,
+        ).add_to(m)
+
+
 def build_map(
     df: pd.DataFrame,
     layer: str,
@@ -445,7 +508,7 @@ def build_map(
     max_anomalies: int = 300,
     metrics: dict[str, Any] | None = None,
     res_deg: float | None = None,
-    tiles: str = "OpenStreetMap",
+    tiles: str = BASEMAPS[0][0],
 ) -> folium.Map:
     """Mapa de folium con la capa pedida de UNA fecha.
 
@@ -458,6 +521,7 @@ def build_map(
     eez : GeoDataFrame con la ZEE (cualquier CRS) o ``None``.
     metrics : contenido de ``metrics.json``; si ``sample_is_synthetic`` es
         ``True`` el mapa lo rotula.
+    tiles : mapa base inicial (proveedor de xyzservices); ver ``BASEMAPS``.
     """
     spec = _get_spec(layer)
     raster = render_layer_png(df, layer, res_deg=res_deg)
@@ -470,9 +534,10 @@ def build_map(
     m = folium.Map(
         location=[(south + north) / 2.0, (west + east) / 2.0],
         zoom_start=5,
-        tiles=tiles,
+        tiles=None,
         control_scale=True,
     )
+    _add_basemaps(m, tiles)
 
     data_uri = "data:image/png;base64," + base64.b64encode(raster.png).decode("ascii")
     folium.raster_layers.ImageOverlay(
@@ -532,6 +597,7 @@ def build_map(
         folium.Element(_legend_html(spec, raster, day, synthetic, n_anomalies))
     )
     m.fit_bounds([[south, west], [north, east]])
+    _AutoFit([[south, west], [north, east]]).add_to(m)
     folium.LayerControl(collapsed=False).add_to(m)
     return m
 

@@ -13,6 +13,7 @@ import datetime
 import json
 import re
 import struct
+import warnings
 import zlib
 
 import folium
@@ -214,6 +215,7 @@ def test_build_map_has_expected_layers_labels_and_no_nan() -> None:
     assert "Puntaje de interés oceanográfico (0 a 1)" in names
     assert "ZEE sintética (sin valor legal)" in names
     assert "Anomalías (3)" in names
+    assert {"Mapa claro (Esri)", "Calles (OpenStreetMap)", "Satélite (Esri)"} <= set(names)
     assert "NaN" not in _html_sin_imagenes(html)
 
 
@@ -272,3 +274,31 @@ def test_layers_registry_has_units_and_labels() -> None:
     assert LAYERS["chl_a"].unit == "mg/m³"
     assert LAYERS["thermal_gradient"].unit == "°C/km"
     assert LAYERS["sst_c"].unit == "°C"
+
+
+def test_build_map_refits_when_the_container_is_resized() -> None:
+    """Regresión: dentro de un iframe el contenedor puede cambiar de tamaño tras iniciar."""
+    html = map_to_html(build_map(_layer_df(), "sst_c", metrics=SYNTHETIC))
+    assert "ResizeObserver" in html
+    assert "invalidateSize" in html
+    assert "userMoved" in html  # deja de re-encuadrar cuando la persona mueve el mapa
+    assert "[[-45.025, -60.025], [-44.875, -59.825]]" in html
+
+
+def test_default_basemap_needs_no_api_key_and_is_not_openstreetmap() -> None:
+    """Regresión: OSM bloquea archivos locales (sin Referer) y CartoDB exige clave."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # el aviso "requieren una API key" sería un error
+        m = build_map(_layer_df(), "sst_c", metrics=SYNTHETIC)
+    html = map_to_html(m)
+    names = _layer_names(m)
+    assert names.index("Mapa claro (Esri)") < names.index("Calles (OpenStreetMap)")
+    assert html.index("World_Light_Gray_Base") < html.index("tile.openstreetmap.org")
+    assert "cartocdn" not in html.lower()
+    assert "Esri" in html  # atribución del proveedor
+
+
+def test_basemap_can_be_changed() -> None:
+    m = build_map(_layer_df(), "sst_c", tiles="Esri.WorldImagery", metrics=SYNTHETIC)
+    names = _layer_names(m)
+    assert names.index("Satélite (Esri)") < names.index("Mapa claro (Esri)")

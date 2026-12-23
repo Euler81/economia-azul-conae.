@@ -31,14 +31,14 @@
 
 ## Fase 4: Visualización y Entregable
 - [x] Mapa interactivo con capas TSM, clorofila, frentes, puntaje, ZEE y AMP (`src/visualization/maps.py`).
-- [ ] Dashboard en `app/main.py`: selector de fecha/región, series temporales, panel de alertas, exportación de reporte.
-- [ ] Mostrar en la UI fuente, período, % de celdas válidas y limitaciones.
+- [x] Dashboard en `app/main.py`: selector de fecha/región, series temporales, panel de alertas, exportación de reporte.
+- [x] Mostrar en la UI fuente, período, % de celdas válidas y limitaciones.
 - [ ] Probar con 1–2 usuarios no técnicos y ajustar.
-- [ ] Completar `README.md` (instalación, arquitectura, casos de uso, demo) para la presentación.
+- [x] Completar `README.md` (instalación, arquitectura, casos de uso, demo) para la presentación.
 - [x] Parquet: se mantiene el esquema (todo el AOI) y el dashboard lee con filtros de partición y de columnas (`load_day`: ~0,24 s por fecha con 16.800 celdas). Reevaluar exportar solo las celdas observadas cuando haya datos reales.
 
 ## Fase 5 (Extensión opcional)
 - [ ] Integrar esfuerzo pesquero (Global Fishing Watch) y presión sobre AMP.
 - [ ] Modelo supervisado con proxy de esfuerzo y validación espacio-temporal.
 
-> Estado Fase 4: la 4A (capa de datos, mapas, gráficos, explicación exacta del puntaje, reporte y vista previa en `src/visualization/`) está completa y probada. Falta la 4B: la app de Streamlit en `app/main.py`, las pruebas con usuarios y el README final.
+> Estado Fase 4: la 4A (capa de datos, mapas, gráficos, explicación exacta del puntaje, reporte y vista previa en `src/visualization/`) y la 4B (dashboard de Streamlit en `app/main.py`, con su lógica en `src/visualization/dashboard.py`) están completas y probadas. Falta probar el dashboard con 1 o 2 personas no técnicas y ajustar.
