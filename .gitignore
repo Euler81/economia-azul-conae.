@@ -22,3 +22,6 @@ data/processed/
 # Artefactos de modelos (pesados o sensibles)
 models/*.joblib
 
+.claude/
+.agents/
+models/metrics.json
