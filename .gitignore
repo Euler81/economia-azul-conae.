@@ -25,6 +25,4 @@ models/*.joblib
 .claude/
 .agents/
 models/metrics.json
-.claude/
-.agents/
-models/metrics.json
+htmlcov/
